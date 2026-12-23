@@ -1,0 +1,59 @@
+name: Android APK Derle
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depo dosyalarını al
+        uses: actions/checkout@v4
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Android SDK kontrol et
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "HATA: sdkmanager bulunamadi!" && exit 1
+          fi
+
+      - name: Gradle 8.7 indir
+        run: |
+          curl -sSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.7/bin" >> $GITHUB_PATH
+
+      - name: Proje dosyalarını zip'ten çıkar
+        run: |
+          test -f rsy_android_proje.zip || (echo "HATA: rsy_android_proje.zip deposu ana dizininde bulunamadi!" && exit 1)
+          mkdir -p android_app
+          unzip -q -o rsy_android_proje.zip -d android_app
+          ls -la android_app
+
+      - name: Debug APK derle
+        working-directory: android_app
+        run: gradle --no-daemon assembleDebug
+
+      - name: APK dosyasını Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rsy-Hava-Durumu-APK
+          path: android_app/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
